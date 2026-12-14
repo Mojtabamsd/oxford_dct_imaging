@@ -45,12 +45,12 @@ def make_loss(name: str, counts: np.ndarray, tau: float = 1.0):
     if name == "weighted_ce":
         weights = 1.0 / np.maximum(counts, 1)
         weights = torch.tensor(weights, dtype=torch.float32)
-        return nn.CrossEntropyLoss(weight=weights)
-         # TODO: cross-entropy where each class is weighted, e.g. by 1/count or by the
-        # "effective number of samples" (Cui et al. 2019, https://arxiv.org/abs/1901.05555).
-        # Hint: nn.CrossEntropyLoss(weight=torch.tensor(w, dtype=torch.float32)).
-        # Remember the weights must end up on the same device as the logits.
-        raise NotImplementedError("weighted_ce: see the TODO in src/plankton/imbalance.py")
+
+        def weighted_ce_loss(logits, targets):
+            class_weights = weights.to(device=logits.device, dtype=logits.dtype)
+            return nn.functional.cross_entropy(logits, targets, weight=class_weights)
+
+        return weighted_ce_loss
 
     if name == "focal":
         # TODO: focal loss (Lin et al. 2017, https://arxiv.org/abs/1708.02002):
