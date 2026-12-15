@@ -111,7 +111,11 @@ def main() -> None:
 
     # ---- model -----------------------------------------------------------------
     model = build_model(args.arch, len(classes), pretrained=not args.no_pretrained).to(device)
-    criterion = make_loss(args.loss, class_counts(y_train, len(classes))).to(device)
+    criterion = make_loss(args.loss, class_counts(y_train, len(classes)))
+    if isinstance(criterion, torch.nn.Module):
+    	criterion = criterion.to(device)
+
+    
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total_steps = args.epochs * len(train_loader)
     if total_steps < 1:
