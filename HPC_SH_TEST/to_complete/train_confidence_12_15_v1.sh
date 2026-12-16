@@ -33,4 +33,4 @@ python3 -u scripts/train_cnn.py \
     --epochs 1 \
     --out-dir "outputs/test_confidence_column1412"
 
-echo "Job completed: $(date)   
+echo "Job completed: $(date)"   
