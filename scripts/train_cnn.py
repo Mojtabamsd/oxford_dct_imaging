@@ -54,7 +54,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--loss", choices=LOSSES, default="ce")
-    p.add_argument("--sampler", choices=SAMPLERS, default="none")
+    p.add_argument("--sampler", choices=SAMPLERS, default="none",
+                   help="none shuffles the training pool, "
+                   "weighted-replacement balances class probabilities on each draw, "
+                   "balanced-quota sets per-class draw counts. See --samples-per-class to set an explicit quota")
     p.add_argument("--max-per-class", type=int, default=0,
                    help="cap training images per class, for quick runs (0 = use all). Note this also "
                         "changes the class balance!")
@@ -116,9 +119,7 @@ def main() -> None:
     model = build_model(args.arch, len(classes), pretrained=not args.no_pretrained).to(device)
     criterion = make_loss(args.loss, class_counts(y_train, len(classes)))
     if isinstance(criterion, torch.nn.Module):
-    	criterion = criterion.to(device)
-
-    
+        criterion = criterion.to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total_steps = args.epochs * len(train_loader)
     if total_steps < 1:

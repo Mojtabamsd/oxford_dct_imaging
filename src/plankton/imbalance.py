@@ -38,8 +38,7 @@ def make_loss(name: str, counts: np.ndarray, tau: float = 1.0):
         counts: training examples per class (from :func:`class_counts`).
         tau: logit adjustment tuning parameter; must be > 0.
     """
-    import torch  # noqa: F401 - you will need it for the TODOs below
-    import torch.nn as nn
+    import torch
 
     if name == "ce":
         return nn.CrossEntropyLoss()
