@@ -19,7 +19,7 @@ Examples
 
     # Your imbalance strategies (implement them in src/plankton/imbalance.py first)
     python scripts/train_cnn.py --loss focal --out-dir outputs/cnn_focal
-    python scripts/train_cnn.py --sampler balanced --out-dir outputs/cnn_balanced
+    python scripts/train_cnn.py --sampler weighted-replacement --out-dir outputs/cnn_weighted_replacement
 """
 
 from __future__ import annotations
@@ -61,6 +61,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-valid", type=int, default=0,
                    help="validate on a random subset of this many images each epoch, for quick runs "
                         "(0 = all 95k)")
+    p.add_argument("--samples-per-class", type=int, default=None,
+                   help="Draws per class per epoch for balanced-quota. "
+                   "If omitted, use the training pool size as the total number of draws and split them as evenly as possible across classes.")
     p.add_argument("--device", default="auto", help="auto, cuda, cuda:1, mps or cpu")
     p.add_argument("--workers", type=int, default=4, help="DataLoader worker processes")
     p.add_argument("--seed", type=int, default=0)
@@ -99,7 +102,7 @@ def main() -> None:
     y_valid = valid_df[target].map(index).to_numpy()
     print(f"Device {device} | {len(classes)} classes | train {len(train_df):,} | valid {len(valid_df):,}")
 
-    sampler = make_sampler(args.sampler, y_train)
+    sampler = make_sampler(args.sampler, y_train, samples_per_class=args.samples_per_class)
     pin = device.type == "cuda"
     train_loader = DataLoader(
         PlanktonImages(train_df["path"], y_train, build_transforms(args.img_size, train=True)),

@@ -7,7 +7,7 @@ plain baselines are implemented; the rest are stubs for you to fill in and
 compare:
 
     python scripts/train_cnn.py --loss focal --sampler none
-    python scripts/train_cnn.py --loss ce --sampler balanced
+    python scripts/train_cnn.py --loss ce --sampler balanced-quota
 
 Each stub explains the idea and points to the original paper. These are common
 starting points, not the full list: if you have a better or novel idea for
@@ -16,11 +16,13 @@ handling the imbalance, add it here (or anywhere else) and compare it.
 
 from __future__ import annotations
 
+import random
+
 import numpy as np
 from torch import nn
 
 LOSSES = ("ce", "weighted_ce", "focal", "logit_adjusted")
-SAMPLERS = ("none", "balanced")
+SAMPLERS = ("none", "weighted-replacement", "balanced-quota")
 
 
 def class_counts(targets: np.ndarray, num_classes: int) -> np.ndarray:
@@ -94,23 +96,78 @@ def make_loss(name: str, counts: np.ndarray, tau: float = 1.0):
 
     raise ValueError(f"loss must be one of {LOSSES}")
 
+class BalancedQuotaSampler:
+    """ Sample training indices using per-class quotas.
 
-def make_sampler(name: str, targets: np.ndarray):
+    Use the specified quota for each class. If samples_per_class is None,
+    split len(targets) draws as evenly as possible across the classes present.
+    """
+
+    def __init__(self, targets, samples_per_class):
+
+        # Create a dictionary of each class and its corresponding indices
+        indices_by_class = {}
+        for index, name in enumerate(targets):
+            if name not in indices_by_class:
+                indices_by_class[name] = []
+            indices_by_class[name].append(index)
+        self.indices_by_class = indices_by_class
+        if not indices_by_class:
+            raise ValueError("balanced-quota requires at least one training image")
+        if samples_per_class is None:
+            self.base_quota, self.extra_slots = divmod(len(targets), len(indices_by_class))
+        else:
+            self.base_quota = samples_per_class
+            self.extra_slots = 0
+
+    def __iter__(self):
+        epoch_indices = []
+        classes_with_extra_draws = random.sample(list(self.indices_by_class), self.extra_slots)
+        for class_label, indices in self.indices_by_class.items():
+            quota = self.base_quota
+            if class_label in classes_with_extra_draws:
+                quota += 1
+            if len(indices) > quota:
+                sampled_indices = random.sample(indices, quota)
+            elif len(indices) < quota:
+                # Keep all original indices and fill the quota by sampling with replacement.
+                extra_draws = quota - len(indices)
+                extra_indices = random.choices(indices, k=extra_draws)
+                sampled_indices = indices + extra_indices
+            else:
+                sampled_indices = indices
+            epoch_indices.extend(sampled_indices)
+        random.shuffle(epoch_indices)
+        return iter(epoch_indices)
+
+    def __len__(self):
+        draws_per_epoch = (len(self.indices_by_class) * self.base_quota) + self.extra_slots
+        return draws_per_epoch
+
+def make_sampler(name: str, targets: np.ndarray, *, samples_per_class: int | None = None):
     """Return a torch Sampler for the training DataLoader, or None for plain shuffling.
 
     Args:
         name: one of SAMPLERS.
         targets: class index of every training example.
+        samples_per_class: draws per class for balanced-quota sample. If None, split
+         len(targets) draws as evenly as possible among the other classes present.
+
     """
     if name == "none":
         return None
 
-    if name == "balanced":
-        # TODO: oversample rare classes so each batch is closer to class-balanced.
-        # Hint: torch.utils.data.WeightedRandomSampler with per-example weight
-        # 1 / count[class], num_samples=len(targets), replacement=True.
-        # Think about what this does to the number of distinct detritus images the
-        # model sees per epoch, and to the predicted class frequencies at test time.
-        raise NotImplementedError("balanced sampler: see the TODO in src/plankton/imbalance.py")
+    if name == "weighted-replacement":
+        from torch.utils.data import WeightedRandomSampler
+
+        counts = np.bincount(targets)
+        sample_weights = 1.0 / counts[targets]
+        return WeightedRandomSampler(sample_weights, num_samples=len(targets), replacement=True)
+
+    if name == "balanced-quota":
+        if samples_per_class is not None and samples_per_class < 1:
+            raise ValueError(f"samples_per_class must be none or at least 1, got {samples_per_class}")
+        else:
+            return(BalancedQuotaSampler(targets, samples_per_class=samples_per_class))
 
     raise ValueError(f"sampler must be one of {SAMPLERS}")
