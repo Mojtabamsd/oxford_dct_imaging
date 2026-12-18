@@ -53,11 +53,13 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--batch-size", type=int, default=256)
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=1e-4)
-    p.add_argument("--loss", choices=LOSSES, default="ce")
+    p.add_argument("--loss", choices=LOSSES, default="ce",
+                   help="weighted_ce and logit_adjusted rebalance dataset through the loss")
     p.add_argument("--sampler", choices=SAMPLERS, default="none",
                    help="none shuffles the training pool, "
                    "weighted-replacement balances class probabilities on each draw, "
-                   "balanced-quota sets per-class draw counts. See --samples-per-class to set an explicit quota")
+                   "balanced-quota sets per-class draw counts. See --samples-per-class to set an explicit quota. "
+                   "Do not combine weighted-replacement or balanced quota with an imbalance adjusted loss (weighted_ce or logit_adjusted)")
     p.add_argument("--max-per-class", type=int, default=0,
                    help="cap training images per class, for quick runs (0 = use all). Note this also "
                         "changes the class balance!")
@@ -71,7 +73,17 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--workers", type=int, default=4, help="DataLoader worker processes")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out-dir", type=Path, default=Path("outputs/cnn"))
-    return p.parse_args()
+
+    args = p.parse_args()
+    imbalance_adjusted_losses = {"weighted_ce", "logit_adjusted"}
+    imbalance_adjusted_samplers = {"weighted-replacement", "balanced-quota"}
+    if args.loss in imbalance_adjusted_losses and args.sampler in imbalance_adjusted_samplers:
+        p.error(
+            f"--loss {args.loss} and --sampler {args.sampler} both adjust for class imbalance; "
+            "choose an imbalance-adjusted loss or sampler, not both"
+        )
+
+    return args
 
 
 def evaluate(model, loader, device, amp: bool) -> tuple[np.ndarray, np.ndarray]:
@@ -110,7 +122,7 @@ def main() -> None:
     train_loader = DataLoader(
         PlanktonImages(train_df["path"], y_train, build_transforms(args.img_size, train=True)),
         batch_size=args.batch_size, shuffle=sampler is None, sampler=sampler,
-        num_workers=args.workers, pin_memory=pin, drop_last=True, persistent_workers=args.workers > 0)
+        num_workers=args.workers, pin_memory=pin, drop_last=False, persistent_workers=args.workers > 0)
     valid_loader = DataLoader(
         PlanktonImages(valid_df["path"], y_valid, build_transforms(args.img_size, train=False)),
         batch_size=args.batch_size, num_workers=args.workers, pin_memory=pin)

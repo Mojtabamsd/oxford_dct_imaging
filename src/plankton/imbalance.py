@@ -76,6 +76,9 @@ def make_loss(name: str, counts: np.ndarray, tau: float = 1.0):
         # Bonus: the same adjustment can instead be applied post hoc to a model trained
         # with plain "ce". Compare the two!
 
+        if not np.isinfinite(tau) or tau <= 0:
+            raise ValueError("tau must be finite and greater than 0")
+
         log_prior = np.log(counts / counts.sum())   # log(prior), a measure of the class rarity in the training data.
         
         def logit_adjusted_loss(logits, targets):
